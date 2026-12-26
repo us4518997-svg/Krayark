@@ -253,16 +253,10 @@ export function BrandWallet() {
     return Math.max(0, Math.round(settledNet - payouts));
   }, [brandOrders, dedupedPersisted]);
 
-  // Sync computed balances to this brand's profiles row.
+    // Balances are managed server-side via Postgres triggers/RPCs.
   const syncProfiles = async (walletBalance: number, escrowBalance: number) => {
-    if (!authUser?.id) return;
-    const { error } = await supabase
-      .from('profiles')
-      .update({ wallet_balance: walletBalance, escrow_balance: escrowBalance })
-      .eq('id', authUser.id);
-    if (error) {
-      pushToast('error', `Could not save wallet balances: ${error.message}`);
-    }
+    void walletBalance;
+    void escrowBalance;
   };
 
   // Persist balances whenever the computed figures change (delivery
@@ -275,10 +269,9 @@ export function BrandWallet() {
     void syncProfiles(availableSettlement, lockedEscrow);
   }, [availableSettlement, lockedEscrow, authUser?.id]);
 
-  // Backfill: any delivered-and-released order without a persisted settlement
-  // release row gets one, so earnings survive refreshes as real ledger rows.
+  // Backfill disabled: tr_sync_order_wallet_ledger writes settlement rows server-side.
   useEffect(() => {
-    if (!persistedLoaded || !authUser?.id) return;
+    if (persistedLoaded || !persistedLoaded || !authUser?.id) return;
     const targets = brandOrders.filter((o) => {
       if (!isDeliveredOrder(o)) return false;
       const released = o.escrowStatus === 'released' || !!o.brandPayoutReleased;
