@@ -473,6 +473,7 @@ function dbOrderToOrder(db: DbOrder, products: Product[], dispute?: DisputeRow):
     selectedColor: db.color ?? '',
     image: productImage,
     trackingStatus,
+    tracking_status: db.trackingStatus ?? null,
     trackingNumber: db.trackingNumber ?? '',
     trackingUrl: ((db as unknown as Record<string, unknown>).tracking_url as string | null) ?? null,
     courier: (db.courier as Order['courier']) ?? undefined,
