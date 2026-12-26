@@ -320,52 +320,26 @@ export function BrandWallet() {
     })();
   }, [brandOrders, persistedLoaded, persistedReleaseOrderIds, availableSettlement, authUser?.id]);
 
-  const handleWithdraw = async () => {
-    const amt = Math.round(Number(withdrawAmount));
-    if (!authUser?.id || !amt || amt <= 0) return;
-    if (amt > availableSettlement) {
-      pushToast('error', 'Withdrawal amount exceeds your available settlement.');
-      return;
-    }
-    setWithdrawing(true);
-    const balanceAfter = availableSettlement - amt;
-    let { error } = await supabase.from('wallet_ledger').insert({
-      user_id: authUser.id,
-      order_id: null,
-      type: 'BRAND_PAYOUT',
-      amount: -amt,
-      balance_after: balanceAfter,
-      description: `Settlement withdrawal — ₹${amt.toLocaleString('en-IN')} paid out`,
-    });
-    if (error && error.code === '23514') {
-      ({ error } = await supabase.from('wallet_ledger').insert({
-        user_id: authUser.id,
-        order_id: null,
-        type: 'WALLET_DEPOSIT',
-        amount: -amt,
-        balance_after: balanceAfter,
-        description: `${PAYOUT_TAG} Settlement withdrawal — ₹${amt.toLocaleString('en-IN')} paid out`,
-      }));
-    }
-    if (error) {
-      pushToast('error', `Withdrawal failed: ${error.message}`);
-      setWithdrawing(false);
-      return;
-    }
-    const { error: profileError } = await supabase
-      .from('profiles')
-      .update({ wallet_balance: balanceAfter, escrow_balance: lockedEscrow })
-      .eq('id', authUser.id);
-    if (profileError) {
-      pushToast('error', `Payout recorded but balance save failed: ${profileError.message}`);
-    } else {
+    const handleWithdraw = async () => {
+      const amt = Math.round(Number(withdrawAmount));
+      if (!authUser?.id || !amt || amt <= 0) return;
+      if (amt > availableSettlement) {
+        pushToast('error', 'Withdrawal amount exceeds your available settlement.');
+        return;
+      }
+      setWithdrawing(true);
+      const { error } = await supabase.rpc('record_brand_payout', { p_amount: amt });
+      if (error) {
+        pushToast('error', `Withdrawal failed: ${error.message}`);
+        setWithdrawing(false);
+        return;
+      }
       pushToast('success', `₹${amt.toLocaleString('en-IN')} settlement withdrawal recorded.`);
-    }
-    setWithdrawAmount('');
-    lastSyncRef.current = `${balanceAfter}:${lockedEscrow}`;
-    await refreshPersisted();
-    setWithdrawing(false);
-  };
+      setWithdrawAmount('');
+      await refreshPersisted();
+      setWithdrawing(false);
+    };
+
 
   const filteredTransactions = transactions.filter((tx) => {
     if (filter === 'All') return true;
