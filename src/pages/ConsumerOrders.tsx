@@ -566,10 +566,12 @@ export function ConsumerOrders() {
 
                     {/* 4-step progress tracker */}
                     {(() => {
-                      const isDeliveredFlag = Boolean(order.is_delivered) || String(order.status ?? '').toLowerCase() === 'delivered' || order.trackingStatus === 'Delivered';
+                      const isSettledFlag = Boolean(order.is_delivered) || String(order.status ?? '').toLowerCase() === 'delivered' || order.trackingStatus === 'Delivered';
+                      const isCourierDelivered = String(order.tracking_status ?? '').toLowerCase() === 'awaiting_confirmation';
+                      const isDeliveredFlag = isSettledFlag || isCourierDelivered;
                       const isShippedFlag = Boolean(order.is_shipped) || ['shipped', 'in_transit', 'delivered'].includes(String(order.status ?? order.delivery_status ?? '').toLowerCase()) || isDeliveredFlag;
                       const isPlacedFlag = !isRefunded && !isCancelled;
-                      const bountyReleased = isDeliveredFlag && !isDisputed && !isResolutionProposed;
+                      const bountyReleased = isSettledFlag && !isDisputed && !isResolutionProposed;
                       const completed = [isPlacedFlag, isShippedFlag, isDeliveredFlag, bountyReleased];
                       return (
                         <div className="mt-4">
