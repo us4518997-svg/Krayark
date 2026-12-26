@@ -80,7 +80,8 @@ export function AdminPortal() {
       const { data, error } = await supabase
         .from('profiles')
         .select('id,email,display_name,seller_type,store_name,gstin,brand_website,social_handle,store_address,auth_proof_note,verification_status')
-        .eq('verification_status', 'under_review');
+        .eq('verification_status', 'pending')
+        .not('gstin', 'is', null);
       if (error) {
         console.error('seller verification fetch error:', error);
         return;
@@ -89,15 +90,36 @@ export function AdminPortal() {
     })();
   }, []);
 
+  const [kycNotes, setKycNotes] = useState<Record<string, string>>({});
+  const [kycError, setKycError] = useState<string | null>(null);
+
+  const refreshSellerQueue = async () => {
+    const { data, error } = await supabase
+      .from('profiles')
+      .select('id,email,display_name,seller_type,store_name,gstin,brand_website,social_handle,store_address,auth_proof_note,verification_status')
+      .eq('verification_status', 'pending')
+      .not('gstin', 'is', null);
+    if (error) {
+      console.error('seller verification fetch error:', error);
+      return;
+    }
+    setSellerQueue((data ?? []) as SellerVerificationRow[]);
+  };
+
+  useEffect(() => {
+    void refreshSellerQueue();
+  }, []);
+
   const decideSellerVerification = async (row: SellerVerificationRow, approved: boolean) => {
     setSellerBusy(row.id);
-    const { error } = await supabase.from('profiles').update({
-      is_verified_brand: approved,
-      verification_status: approved ? 'verified' : 'rejected',
-      updated_at: new Date().toISOString(),
-    }).eq('id', row.id);
+    setKycError(null);
+    const { error } = await supabase.rpc('admin_review_brand_kyc', {
+      p_brand_id: row.id,
+      p_approve: approved,
+      p_note: (kycNotes[row.id] ?? '').trim() || null,
+    });
     if (error) {
-      pushToast('error', `Verification decision failed: ${error.message}`);
+      setKycError(`Could not ${approved ? 'approve' : 'reject'} ${row.store_name ?? row.display_name ?? 'seller'}: ${error.message}`);
       setSellerBusy(null);
       return;
     }
