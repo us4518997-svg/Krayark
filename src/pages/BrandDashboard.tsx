@@ -109,10 +109,10 @@ export function BrandDashboard() {
   ) as unknown as SellerProfile) } : emptySeller;
   const isVerifiedBrand = seller.is_verified_brand === true;
   const verificationStatus = String(seller.verification_status ?? 'unverified');
-  const isUnderReview = verificationStatus === 'under_review';
+  const isUnderReview = verificationStatus === 'pending' && !!seller.gstin;
 
   const [vForm, setVForm] = useState<{
-    sellerType: 'brand_owner' | 'authorized_store';
+    sellerType: 'd2c' | 'reseller';
     storeName: string;
     gstin: string;
     website: string;
@@ -120,7 +120,7 @@ export function BrandDashboard() {
     storeAddress: string;
     authProof: string;
   }>({
-    sellerType: (seller.seller_type === 'authorized_store' ? 'authorized_store' : 'brand_owner') as 'brand_owner' | 'authorized_store',
+    sellerType: (seller.seller_type === 'reseller' || seller.seller_type === 'authorized_store' ? 'reseller' : 'd2c') as 'd2c' | 'reseller',
     storeName: seller.store_name ?? '',
     gstin: seller.gstin ?? '',
     website: seller.brand_website ?? '',
@@ -128,6 +128,7 @@ export function BrandDashboard() {
     storeAddress: seller.store_address ?? '',
     authProof: seller.auth_proof_note ?? '',
   });
+  const [vError, setVError] = useState('');
   const [vSaving, setVSaving] = useState(false);
   const GSTIN_RE = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/i;
 
@@ -140,25 +141,25 @@ export function BrandDashboard() {
     vForm.storeName.trim().length > 1 && gstinValid &&
     vForm.storeAddress.trim().length > 5 &&
     vForm.authProof.trim().length > 5;
-  const vFormValid = vForm.sellerType === 'brand_owner' ? brandOwnerValid : authorizedStoreValid;
+  const vFormValid = vForm.sellerType === 'd2c' ? brandOwnerValid : authorizedStoreValid;
 
   const submitVerification = async () => {
     if (!vFormValid || vSaving) return;
     setVSaving(true);
-    const payload = {
-      seller_type: vForm.sellerType,
-      store_name: vForm.storeName.trim(),
-      gstin: vForm.gstin.trim().toUpperCase(),
-      brand_website: vForm.website.trim() || null,
-      social_handle: vForm.socialHandle.trim() || null,
-      store_address: vForm.storeAddress.trim() || null,
-      auth_proof_note: vForm.authProof.trim() || null,
-      verification_status: 'under_review',
-      updated_at: new Date().toISOString(),
-    };
-    // Column-restricted update on the signed-in seller's own profile row.
-    const { error } = await supabase.from('profiles').update(payload).eq('id', authProfile?.id ?? '');
+    setVError('');
+    // Backend wiring: KYC submission goes through the submit_brand_kyc RPC so
+    // validation and status transitions stay enforced server-side.
+    const { error } = await supabase.rpc('submit_brand_kyc', {
+      p_store_name: vForm.storeName.trim(),
+      p_seller_type: vForm.sellerType === 'd2c' ? 'd2c' : 'reseller',
+      p_gstin: vForm.gstin.trim().toUpperCase(),
+      p_brand_website: vForm.website.trim() || null,
+      p_social_handle: vForm.socialHandle.trim() || null,
+      p_store_address: vForm.storeAddress.trim() || null,
+      p_auth_proof_note: vForm.authProof.trim() || null,
+    });
     if (error) {
+      setVError(error.message);
       pushToast('error', `Could not submit verification: ${error.message}`);
       setVSaving(false);
       return;
@@ -573,9 +574,9 @@ export function BrandDashboard() {
                 <div className="mb-4 grid gap-2 sm:grid-cols-2">
                   <button
                     type="button"
-                    onClick={() => setVForm((f) => ({ ...f, sellerType: 'brand_owner' }))}
+                    onClick={() => setVForm((f) => ({ ...f, sellerType: 'd2c' }))}
                     className={`rounded-xl border p-4 text-left transition-all ${
-                      vForm.sellerType === 'brand_owner'
+                      vForm.sellerType === 'd2c'
                         ? 'border-[#00E676]/50 bg-[#00E676]/[0.07]'
                         : 'border-[#1F1F24] bg-[#060608] hover:border-[#2A2A2E]'
                     }`}
@@ -587,9 +588,9 @@ export function BrandDashboard() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setVForm((f) => ({ ...f, sellerType: 'authorized_store' }))}
+                    onClick={() => setVForm((f) => ({ ...f, sellerType: 'reseller' }))}
                     className={`rounded-xl border p-4 text-left transition-all ${
-                      vForm.sellerType === 'authorized_store'
+                      vForm.sellerType === 'reseller'
                         ? 'border-[#00E676]/50 bg-[#00E676]/[0.07]'
                         : 'border-[#1F1F24] bg-[#060608] hover:border-[#2A2A2E]'
                     }`}
@@ -604,12 +605,12 @@ export function BrandDashboard() {
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div className="sm:col-span-2">
                     <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-platinum">
-                      {vForm.sellerType === 'brand_owner' ? 'Brand / Store Name' : 'Storefront Name'}
+                      {vForm.sellerType === 'd2c' ? 'Brand / Store Name' : 'Storefront Name'}
                     </label>
                     <input
                       value={vForm.storeName}
                       onChange={(e) => setVForm((f) => ({ ...f, storeName: e.target.value }))}
-                      placeholder={vForm.sellerType === 'brand_owner' ? 'e.g. Noir Atelier Pvt Ltd' : 'e.g. Supreme Footwear Mart'}
+                      placeholder={vForm.sellerType === 'd2c' ? 'e.g. Noir Atelier Pvt Ltd' : 'e.g. Supreme Footwear Mart'}
                       className="w-full rounded-xl border border-[#1F1F24] bg-[#060608] px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#00E676]"
                     />
                   </div>
@@ -633,7 +634,7 @@ export function BrandDashboard() {
                       Verify on GST Portal ↗
                     </a>
                   </div>
-                  {vForm.sellerType === 'brand_owner' ? (
+                  {vForm.sellerType === 'd2c' ? (
                     <>
                       <div>
                         <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-platinum">Official Website URL</label>
@@ -690,6 +691,11 @@ export function BrandDashboard() {
                   {vSaving ? <Loader2 size={15} className="animate-spin" /> : <ShieldCheck size={15} />}
                   Submit for Verification
                 </button>
+                {vError && (
+                  <p className="mt-2 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-[11px] font-medium text-red-400">
+                    {vError}
+                  </p>
+                )}
                 <p className="mt-2 text-center text-[10px] text-platinum/70">
                   After submitting, your listings stay hidden from buyers until Superadmin approves.
                 </p>
