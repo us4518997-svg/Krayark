@@ -136,8 +136,10 @@ export function BrandWallet() {
   const orderFlips = (o: Order): number => o.bountyAmount ?? o.productBounty ?? 0;
   const orderPayout = (o: Order): number => {
     const flips = orderFlips(o);
-    return o.brandNetPayout ?? Math.max(0, o.priceInr - flips - (o.platformFee ?? 0));
+    const fee = o.platformFee ?? Math.round(o.priceInr * 0.05);
+    return Math.max(0, o.priceInr - fee - flips);
   };
+
   const isDeliveredOrder = (o: Order): boolean => isBrandOrderDelivered(o);
 
   // Locked in escrow: shared value with Brand Home's "Pending Escrow Balance".
@@ -149,7 +151,7 @@ export function BrandWallet() {
       if (isBrandOrderCancelled(o)) continue;
       const released = o.escrowStatus === 'released' || !!o.brandPayoutReleased;
       if (isDeliveredOrder(o) && released) continue;
-      sum += orderNet(o);
+      sum += orderPayout(o);
     }
     return Math.round(sum);
   }, [brandOrders]);
@@ -245,7 +247,7 @@ export function BrandWallet() {
       if (!isDeliveredOrder(o)) continue;
       const released = o.escrowStatus === 'released' || !!o.brandPayoutReleased;
       if (!released) continue;
-      settledNet += orderNet(o);
+      settledNet += orderPayout(o);
     }
     const payouts = dedupedPersisted
       .filter(isPayoutRow)
