@@ -323,24 +323,45 @@ export function BrandWallet() {
   }, [brandOrders, persistedLoaded, persistedReleaseOrderIds, availableSettlement, authUser?.id]);
 
     const handleWithdraw = async () => {
-      const amt = Math.round(Number(withdrawAmount));
-      if (!authUser?.id || !amt || amt <= 0) return;
-      if (amt > availableSettlement) {
-        pushToast('error', 'Withdrawal amount exceeds your available settlement.');
-        return;
-      }
-      setWithdrawing(true);
-      const { error } = await supabase.rpc('record_brand_payout', { p_amount: amt });
-      if (error) {
-        pushToast('error', `Withdrawal failed: ${error.message}`);
-        setWithdrawing(false);
-        return;
-      }
-      pushToast('success', `₹${amt.toLocaleString('en-IN')} settlement withdrawal recorded.`);
-      setWithdrawAmount('');
-      await refreshPersisted();
+    const amt = Math.round(Number(withdrawAmount));
+    if (!authUser?.id || !amt || amt <= 0) return;
+    if (amt > availableSettlement) {
+      pushToast('error', 'Withdrawal amount exceeds your available settlement.');
+      return;
+    }
+
+    const tempId = `optimistic-${Date.now()}`;
+    const optimisticRow = {
+      id: tempId,
+      user_id: authUser.id,
+      order_id: null,
+      type: 'BRAND_PAYOUT',
+      amount: -amt,
+      balance_after: Math.max(0, availableSettlement - amt),
+      description: 'Brand settlement withdrawal',
+      created_at: new Date().toISOString(),
+    } as WalletLedgerRow;
+
+    // Instant UI update
+    setPersistedRows((prev) => [...prev, optimisticRow]);
+    setWithdrawAmount('');
+    setWithdrawing(true);
+  
+    const { error } = await supabase.rpc('record_brand_payout', { p_amount: amt });
+    if (error) {
+      // Roll back on failure
+      setPersistedRows((prev) => prev.filter((r) => r.id !== tempId));
+      setWithdrawAmount(String(amt));
+      pushToast('error', `Withdrawal failed: ${error.message}`);
       setWithdrawing(false);
-    };
+      return;
+    }
+
+    pushToast('success', `₹${amt.toLocaleString('en-IN')} settlement withdrawal recorded.`);
+    setWithdrawing(false);
+    void refreshPersisted();
+  };
+
 
 
   const filteredTransactions = transactions.filter((tx) => {
