@@ -45,7 +45,7 @@ export function DirectCheckoutModal({
   activeVipPitch?: ActiveVipPitch | null;
   onVipPitchConsumed?: () => void;
 }) {
-  const { fulfillIntent, placeDirectOrder, addresses, pushToast, pushNotification, brandCredits, syndicateWaves, brandTokens, refreshDbOrders, refetchProducts, refreshSyndicateWaves } = useMarket();
+  const { fulfillIntent, placeDirectOrder, addresses, pushToast, pushNotification, brandCredits, syndicateWaves, brandTokens, refreshDbOrders, refetchProducts, refreshSyndicateWaves, removeIntent } = useMarket();
   const navigate = useNavigate();
   const [processing, setProcessing] = useState(false);
   const [done, setDone] = useState(false);
@@ -123,8 +123,9 @@ export function DirectCheckoutModal({
           if (pitchErr) console.warn('[VIP Pitch] status update skipped:', pitchErr.message);
         });
     }
-    if (intent?.id) {
-      void supabase.from('buyer_intents').delete().eq('id', intent.id);
+    const targetIntentId = intent?.id ?? activeVipPitch?.intentId ?? null;
+    if (targetIntentId) {
+      void removeIntent(targetIntentId);
     }
 
     setProcessing(false);
