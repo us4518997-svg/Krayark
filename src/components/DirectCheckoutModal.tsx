@@ -45,7 +45,7 @@ export function DirectCheckoutModal({
   activeVipPitch?: ActiveVipPitch | null;
   onVipPitchConsumed?: () => void;
 }) {
-  const { fulfillIntent, placeDirectOrder, addresses, pushToast, pushNotification, brandCredits, syndicateWaves, brandTokens, refreshDbOrders, refetchProducts } = useMarket();
+  const { fulfillIntent, placeDirectOrder, addresses, pushToast, pushNotification, brandCredits, syndicateWaves, brandTokens, refreshDbOrders, refetchProducts, refreshSyndicateWaves } = useMarket();
   const navigate = useNavigate();
   const [processing, setProcessing] = useState(false);
   const [done, setDone] = useState(false);
@@ -143,6 +143,7 @@ export function DirectCheckoutModal({
     });
 
     void refetchProducts();
+    void refreshSyndicateWaves();
     refreshDbOrders().then(() => {
       setTimeout(() => {
         setDone(false);
@@ -170,9 +171,15 @@ export function DirectCheckoutModal({
   };
 
   const handleCancelMockPayment = () => {
+    const pendingId = mockCheckoutState?.orderId;
     setMockCheckoutState(null);
     setVerifyingMock(false);
     setProcessing(false);
+    if (pendingId) {
+      void supabase
+        .rpc('cancel_pending_payment_order', { p_order_id: pendingId })
+        .then(() => void refetchProducts());
+    }
     pushToast('error', 'Payment cancelled.');
   };
 
