@@ -6,6 +6,12 @@ import { Modal } from './Modal';
 import { AddressGuardModal } from './AddressGuardModal';
 import { useMarket, normalizeBrand } from '../context/MarketContext';
 import { supabase } from '../lib/supabase';
+import {
+  createRazorpayOrder,
+  verifyRazorpayPayment,
+  openLiveRazorpayCheckout,
+  type CreateRazorpayOrderResponse,
+} from '../lib/razorpay';
 import { getWaveSummary } from '../utils/waveMath';
 import { getVariantStock } from '../utils/variantStock';
 import { calculateNetCashBounty } from '../utils/netCashBounty';
@@ -39,7 +45,7 @@ export function DirectCheckoutModal({
   activeVipPitch?: ActiveVipPitch | null;
   onVipPitchConsumed?: () => void;
 }) {
-  const { fulfillIntent, placeDirectOrder, addresses, pushToast, pushNotification, brandCredits, syndicateWaves, brandTokens, refreshDbOrders } = useMarket();
+  const { fulfillIntent, placeDirectOrder, addresses, pushToast, pushNotification, brandCredits, syndicateWaves, brandTokens, refreshDbOrders, refetchProducts } = useMarket();
   const navigate = useNavigate();
   const [processing, setProcessing] = useState(false);
   const [done, setDone] = useState(false);
@@ -48,6 +54,11 @@ export function DirectCheckoutModal({
   const [selectedSize, setSelectedSize] = useState<string>('');
   const [selectedColor, setSelectedColor] = useState<string>('');
   const [useBrandTokens, setUseBrandTokens] = useState(false);
+  const [mockCheckoutState, setMockCheckoutState] = useState<{
+    orderId: string;
+    rzpOrder: CreateRazorpayOrderResponse;
+  } | null>(null);
+  const [verifyingMock, setVerifyingMock] = useState(false);
 
   const productSizes = product?.sizes ?? [];
   const productColors = product?.colors ?? [];
@@ -101,6 +112,70 @@ export function DirectCheckoutModal({
   const effectivePayableBounty = bountyBreakdown.effectiveBounty;
   const canPay = !!defaultAddr && !!selectedSize && !!selectedColor && !processing;
 
+    const completeOrderUi = () => {
+    if (activeVipPitch) {
+      onVipPitchConsumed?.();
+      void supabase
+        .from('pitches')
+        .update({ status: 'accepted' })
+        .eq('id', activeVipPitch.pitchId)
+        .then(({ error: pitchErr }) => {
+          if (pitchErr) console.warn('[VIP Pitch] status update skipped:', pitchErr.message);
+        });
+    }
+    if (intent?.id) {
+      void supabase.from('buyer_intents').delete().eq('id', intent.id);
+    }
+
+    setProcessing(false);
+    setVerifyingMock(false);
+    setMockCheckoutState(null);
+    setDone(true);
+    pushToast(
+      'success',
+      `Payment verified! ₹${bountyBreakdown.effectiveBounty.toLocaleString('en-IN')} flip locked in escrow.`,
+    );
+    pushNotification({
+      type: 'order',
+      title: 'Order Placed',
+      description: `${product.title} — tracking will update soon.`,
+      link: 'Track Package',
+    });
+
+    void refetchProducts();
+    refreshDbOrders().then(() => {
+      setTimeout(() => {
+        setDone(false);
+        onClose();
+        navigate('/consumer/orders');
+        window.scrollTo({ top: 0, behavior: 'auto' });
+      }, 1200);
+    });
+  };
+
+  const handleConfirmMockPayment = async () => {
+    if (!mockCheckoutState?.rzpOrder.mock_checkout || verifyingMock) return;
+    setVerifyingMock(true);
+    try {
+      await verifyRazorpayPayment(supabase, {
+        razorpay_order_id: mockCheckoutState.rzpOrder.razorpay_order_id,
+        razorpay_payment_id: mockCheckoutState.rzpOrder.mock_checkout.razorpay_payment_id,
+        razorpay_signature: mockCheckoutState.rzpOrder.mock_checkout.razorpay_signature,
+      });
+      completeOrderUi();
+    } catch (err) {
+      setVerifyingMock(false);
+      pushToast('error', err instanceof Error ? err.message : 'Payment verification failed.');
+    }
+  };
+
+  const handleCancelMockPayment = () => {
+    setMockCheckoutState(null);
+    setVerifyingMock(false);
+    setProcessing(false);
+    pushToast('error', 'Payment cancelled.');
+  };
+
   const handlePay = () => {
     if (processing) return;
     if (!defaultAddr) {
@@ -109,27 +184,16 @@ export function DirectCheckoutModal({
     }
     if (!selectedSize || !selectedColor) return;
     setProcessing(true);
-    const placeOrder = () => {
-      // Direct catalog checkout with no genuinely-matched intent must NOT
-      // touch any intent row — it just places the order.
+
+    const runLegacyZeroCashOrder = () => {
       const directOrder = () =>
         placeDirectOrder(product, selectedSize, selectedColor, defaultAddr.id, totalDiscount);
-      // VIP Offer Mode: lock the exact pitched cashback into the order via
-      // the bountyOverride path; clear the pitch context afterwards.
       if (activeVipPitch) {
         if (intent) {
           fulfillIntent(intent.id, product, selectedSize, selectedColor, defaultAddr.id, totalDiscount, totalOrderBounty);
         } else {
           directOrder();
         }
-        onVipPitchConsumed?.();
-        void supabase
-          .from('pitches')
-          .update({ status: 'accepted' })
-          .eq('id', activeVipPitch.pitchId)
-          .then(({ error: pitchErr }) => {
-            if (pitchErr) console.warn('[VIP Pitch] status update skipped:', pitchErr.message);
-          });
       } else if (intent) {
         fulfillIntent(
           intent.id,
@@ -143,30 +207,116 @@ export function DirectCheckoutModal({
       } else {
         directOrder();
       }
-      setProcessing(false);
-      setDone(true);
-      pushToast('success', `Purchase complete! ₹${bountyBreakdown.effectiveBounty.toLocaleString('en-IN')} flip locked in escrow.`);
-      pushNotification({
-        type: 'order',
-        title: 'Order Placed',
-        description: `${product.title} — tracking will update soon.`,
-        link: 'Track Package',
-      });
-      // Auto-redirect: land the buyer on My Purchases with the new order
-      // newest-first, instead of leaving them on the product page.
-      refreshDbOrders().then(() => {
-        setTimeout(() => {
-          setDone(false);
-          onClose();
-          navigate('/consumer/orders');
-          window.scrollTo({ top: 0, behavior: 'auto' });
-        }, 1200);
-      });
+      completeOrderUi();
     };
+
+    const startRazorpayCheckout = async () => {
+      // Zero-cash orders (100% covered by Brand Credit) skip Razorpay
+      if (netPayable <= 0) {
+        runLegacyZeroCashOrder();
+        return;
+      }
+
+      try {
+        const { data: authData, error: authErr } = await supabase.auth.getUser();
+        const user = authData?.user;
+        if (authErr || !user) {
+          setProcessing(false);
+          pushToast('error', 'Please sign in to complete payment.');
+          return;
+        }
+
+        const orderId = crypto.randomUUID();
+        const hasImageBounty = Boolean(activeWave?.hasImageBounty && Number(activeWave.imageBountyAmount) > 0);
+        const imageReviewBounty = hasImageBounty ? Number(activeWave?.imageBountyAmount ?? 0) : 0;
+        const productBounty = Math.max(0, Math.round(effectivePayableBounty));
+        const totalBounty = productBounty + imageReviewBounty;
+
+        // 1. Insert unpaid pending_payment order row
+        const { error: insertErr } = await supabase.from('orders').insert({
+          id: orderId,
+          product_id: String(product.id),
+          product_name: product.title,
+          product_title: product.title,
+          product_image: product.images?.[0] ?? null,
+          image_url: product.images?.[0] ?? null,
+          brand_name: product.brandName,
+          brand_id: product.brandId ?? null,
+          buyer_id: user.id,
+          consumer_id: user.id,
+          user_id: user.id,
+          consumer_email: user.email ?? null,
+          wave_id: activeWave?.id ?? null,
+          quantity: 1,
+          unit_price: productPrice,
+          price: productPrice,
+          total_price: productPrice,
+          total_amount: netPayable,
+          net_cash_paid: netPayable,
+          store_credit_used: totalDiscount,
+          token_discount_used: totalDiscount,
+          product_bounty: productBounty,
+          bounty_amount: totalBounty,
+          cashback: totalBounty,
+          has_image_bounty: hasImageBounty,
+          image_review_bounty: imageReviewBounty,
+          image_escrow_held: hasImageBounty,
+          review_status: hasImageBounty ? 'pending' : 'none',
+          status: 'pending_payment',
+          order_status: 'pending_payment',
+          delivery_status: 'pending_payment',
+          tracking_status: 'pending',
+          escrow_status: 'pending',
+          bounty_status: 'pending',
+          payment_status: 'pending',
+          payment_method: 'razorpay',
+          size: selectedSize,
+          color: selectedColor,
+          selected_size: selectedSize,
+          selected_color: selectedColor,
+          address: defaultAddr as unknown as Record<string, unknown>,
+          is_shipped: false,
+          is_delivered: false,
+          is_disputed: false,
+          dispute_status: 'none',
+          dispute_resolved: false,
+        });
+
+        if (insertErr) {
+          throw new Error(`Could not create order: ${insertErr.message}`);
+        }
+
+        // 2. Create Razorpay order server-side via Edge Function
+        const rzpOrder = await createRazorpayOrder(supabase, {
+          order_id: orderId,
+          product_id: String(product.id),
+          quantity: 1,
+        });
+
+        // 3. Mock Mode -> open confirmation sheet; Live/Test Mode -> open real Razorpay popup
+        if (rzpOrder.mock_mode && rzpOrder.mock_checkout) {
+          setMockCheckoutState({ orderId, rzpOrder });
+          setProcessing(false);
+          return;
+        }
+
+        const paymentResult = await openLiveRazorpayCheckout({
+          order: rzpOrder,
+          buyerEmail: user.email ?? '',
+          description: product.title,
+        });
+
+        // 4. Verify HMAC-SHA256 signature on server & lock escrow atomically
+        await verifyRazorpayPayment(supabase, paymentResult);
+        completeOrderUi();
+      } catch (err) {
+        setProcessing(false);
+        const msg = err instanceof Error ? err.message : 'Payment failed. Please try again.';
+        pushToast('error', msg === 'PAYMENT_CANCELLED' ? 'Payment cancelled.' : msg);
+      }
+    };
+
     if (activeVipPitch) {
-      // Live pre-checkout guard: re-fetch the binding offer and the product's
-      // current stock right before charging — an expired offer or a stockout
-      // must block the order, not charge for a dead deal.
       void supabase
         .from('pitches')
         .select('status, expires_at')
@@ -174,7 +324,7 @@ export function DirectCheckoutModal({
         .maybeSingle()
         .then(async ({ data, error: guardErr }) => {
           const status = String((data as { status?: string } | null)?.status ?? '').trim().toLowerCase();
-          const expiresAt = (data as { expires_at?: string | null } | null)?.expires_at ?? null;
+          const expiresAt = (data as { expires_at?: string } | null)?.expires_at ?? null;
           const expired =
             guardErr ||
             !data ||
@@ -193,7 +343,7 @@ export function DirectCheckoutModal({
             .eq('id', product.id)
             .maybeSingle();
           if (prodRow) {
-            const row = prodRow as unknown as Record<string, unknown>;
+            const row = prodRow as Record<string, unknown>;
             const exactStock = getVariantStock(row, selectedSize, selectedColor);
             if (exactStock <= 0) {
               setProcessing(false);
@@ -201,30 +351,31 @@ export function DirectCheckoutModal({
               return;
             }
           }
-          placeOrder();
+          void startRazorpayCheckout();
         });
       return;
     }
-      // Non-VIP path: same live variant stock re-check as the VIP guard — a
-      // size+color combination that hit zero must never reach the orders table.
-      void supabase
-        .from('products')
-        .select('stock_quantity, variants, variant_combinations')
-        .eq('id', product.id)
-        .maybeSingle()
-        .then(({ data: prodRow }) => {
-          if (prodRow) {
-            const row = prodRow as unknown as Record<string, unknown>;
-            const exactStock = getVariantStock(row, selectedSize, selectedColor);
-            if (exactStock <= 0) {
-              setProcessing(false);
-              pushToast('error', 'This item is sold out in the selected variant.');
-              return;
-            }
+
+    // Non-VIP path: live variant stock re-check
+    void supabase
+      .from('products')
+      .select('stock_quantity, variants, variant_combinations')
+      .eq('id', product.id)
+      .maybeSingle()
+      .then(({ data: prodRow }) => {
+        if (prodRow) {
+          const row = prodRow as Record<string, unknown>;
+          const exactStock = getVariantStock(row, selectedSize, selectedColor);
+          if (exactStock <= 0) {
+            setProcessing(false);
+            pushToast('error', 'This item is sold out in the selected variant.');
+            return;
           }
-          placeOrder();
-        });
+        }
+        void startRazorpayCheckout();
+      });
   };
+
 
   return (
     <>
@@ -500,7 +651,7 @@ export function DirectCheckoutModal({
             ) : (
               <p className="flex items-center justify-center gap-1 text-center text-[10px] text-platinum/50">
                 <CreditCard size={10} />
-                This is a demo checkout. No real payment is processed.
+                Secured by Razorpay · Funds locked in escrow until delivery.
               </p>
             )}
           </div>
@@ -512,6 +663,52 @@ export function DirectCheckoutModal({
         onComplete={(addressId) => { setSelectedAddressId(addressId); setAddressGuardOpen(false); }}
         initialAddress={defaultAddr}
       />
+      {mockCheckoutState && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-sm rounded-2xl border border-emerald-500/30 bg-[#0D1014] p-5 text-white shadow-2xl">
+            <div className="mb-3 flex items-center justify-between">
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-emerald-400">
+                <ShieldCheck size={14} /> Razorpay Checkout
+              </span>
+              <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
+                MOCK MODE
+              </span>
+            </div>
+
+            <p className="text-sm font-semibold">{product.title}</p>
+            <p className="mt-1 text-2xl font-bold text-emerald-400">
+              ₹{mockCheckoutState.rzpOrder.amount_inr.toLocaleString('en-IN')}
+            </p>
+            <p className="mt-2 break-all font-mono text-[10px] text-white/50">
+              Order ID: {mockCheckoutState.rzpOrder.razorpay_order_id}
+            </p>
+
+            <p className="mt-3 rounded-lg border border-white/10 bg-white/5 p-2.5 text-[11px] text-white/70">
+              Simulating Razorpay payment. Tapping confirm runs live server-side HMAC-SHA256 verification and locks escrow.
+            </p>
+
+            <div className="mt-4 flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={handleConfirmMockPayment}
+                disabled={verifyingMock}
+                className="w-full rounded-xl bg-[#00E676] px-4 py-2.5 text-sm font-semibold text-[#060608] transition hover:bg-[#00C853] disabled:opacity-50"
+              >
+                {verifyingMock ? 'Verifying Signature...' : 'Complete Mock Payment'}
+              </button>
+              <button
+                type="button"
+                onClick={handleCancelMockPayment}
+                disabled={verifyingMock}
+                className="w-full rounded-xl border border-white/15 px-4 py-2 text-xs font-medium text-white/70 transition hover:bg-white/5"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
     </>
   );
 }
