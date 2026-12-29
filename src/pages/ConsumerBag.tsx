@@ -111,9 +111,8 @@ export function ConsumerBag() {
 
   const totalCreditApplied = Object.values(appliedCreditsByBrand).reduce((sum, v) => sum + v, 0);
   const grandTotal = Math.max(0, totalRetail - totalCreditApplied);
-  const balanceShortfall = Math.max(0, grandTotal - consumerWallet.withdrawable);
-  const canCheckout = consumerWallet.withdrawable >= grandTotal;
-
+  const canCheckout = bagItems.length > 0;
+  
   const handleCheckout = () => {
     if (isSubmitting) return;
     const userAddresses = addresses;
@@ -375,15 +374,10 @@ export function ConsumerBag() {
                 <Lock size={15} />
                 {grandTotal === 0 ? 'Checkout (Credit Covers Full Price)' : `Proceed to Escrow Checkout (₹${grandTotal.toLocaleString('en-IN')})`}
               </button>
-              {!canCheckout ? (
-                <p className="mt-3 text-center text-[10px] text-amber-400">
-                  Insufficient wallet balance. You need ₹{balanceShortfall.toLocaleString('en-IN')} more.
-                </p>
-              ) : (
-                <p className="mt-3 text-center text-[10px] text-platinum/60">
-                  Checkout verifies your shipping address and locks all flips into escrow.
-                </p>
-              )}
+              <p className="mt-3 text-center text-[10px] text-platinum/60">
+                Secured by Razorpay · Funds locked in escrow until delivery.
+              </p>
+
             </div>
           </div>
         </div>
