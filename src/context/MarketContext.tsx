@@ -5615,6 +5615,17 @@ export function MarketProvider({ children }: { children: ReactNode }) {
       }
     }
 
+    function isPaidOrActiveOrder(row: Record<string, unknown>): boolean {
+  const status = String(row.status ?? row.order_status ?? '').trim().toLowerCase();
+  const paymentStatus = String(row.payment_status ?? '').trim().toLowerCase();
+  const paymentMethod = String(row.payment_method ?? '').trim().toLowerCase();
+
+  if (status === 'pending_payment') return false;
+  if (status === 'cancelled' && paymentStatus !== 'paid') return false;
+  if (paymentMethod === 'razorpay' && paymentStatus !== 'paid') return false;
+  return true;
+}
+
     async function refreshDbOrders(): Promise<void> {
       try {
         const userId = state.authUser?.id;
@@ -5641,7 +5652,9 @@ export function MarketProvider({ children }: { children: ReactNode }) {
           console.error('Order refresh error:', ordersRes.error);
           return;
         }
-        const dbOrdersData = (ordersRes.data ?? []) as Record<string, unknown>[];
+        const dbOrdersData = ((ordersRes.data ?? []) as Record<string, unknown>[]).filter(isPaidOrActiveOrder);
+        ```[span_4](start_span)[span_4](end_span)
+
         const disputesData = (disputesRes.data ?? []) as Record<string, unknown>[];
         const newDbOrders = dbOrdersData.map(normalizeDbOrder);
         const disputes = disputesData.map(normalizeDbDispute);
