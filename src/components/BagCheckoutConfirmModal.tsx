@@ -7,6 +7,15 @@ import { AddressGuardModal } from './AddressGuardModal';
 import { useMarket } from '../context/MarketContext';
 import { calculateNetCashBounty } from '../utils/netCashBounty';
 import type { BagItem } from '../types';
+import { supabase } from '../lib/supabase';
+import { getVariantStock } from '../utils/variantStock';
+import {
+  createRazorpayOrder,
+  verifyRazorpayPayment,
+  openLiveRazorpayCheckout,
+  type CreateRazorpayOrderResponse,
+} from '../lib/razorpay';
+
 
 type CheckoutOutcome = 'succeeded' | 'partial' | null;
 
@@ -25,12 +34,28 @@ export function BagCheckoutConfirmModal({
   totalRetail: number;
   appliedBrandCredits: Record<string, number>;
 }) {
-  const { addresses, checkoutBag, refreshAllMarketData, pushToast } = useMarket();
-  const navigate = useNavigate();
-  const [processing, setProcessing] = useState(false);
-  const [outcome, setOutcome] = useState<CheckoutOutcome>(null);
-  const [addressEditorOpen, setAddressEditorOpen] = useState(false);
-  const [selectedAddressId, setSelectedAddressId] = useState<string | null>(null);
+    const {
+      addresses,
+      checkoutBag,
+      refreshAllMarketData,
+      pushToast,
+      products,
+      syndicateWaves,
+      clearBag,
+      refetchProducts,
+      refreshSyndicateWaves,
+    } = useMarket();
+    const navigate = useNavigate();
+    const [processing, setProcessing] = useState(false);
+    const [outcome, setOutcome] = useState<CheckoutOutcome>(null);
+    const [addressEditorOpen, setAddressEditorOpen] = useState(false);
+    const [selectedAddressId, setSelectedAddressId] = useState<string | null>(null);
+    const [mockCheckoutState, setMockCheckoutState] = useState<{
+      anchorOrderId: string;
+      rzpOrder: CreateRazorpayOrderResponse;
+    } | null>(null);
+    const [verifyingMock, setVerifyingMock] = useState(false);
+
 
   const savedAddresses = addresses;
   const selectedAddress = useMemo(
@@ -77,45 +102,252 @@ export function BagCheckoutConfirmModal({
   );
   const totalStoreCreditEquivalent = Math.round(totals.bounty * 1.25);
 
-  const handleConfirm = async () => {
-    if (processing || !selectedAddress) return;
-    setProcessing(true);
+    const completeBagUi = async () => {
+    clearBag();
+    setMockCheckoutState(null);
+    setVerifyingMock(false);
+    setProcessing(false);
+    setOutcome('succeeded');
+    pushToast('success', 'Payment verified! Orders placed and flips locked in escrow.');
+    void refetchProducts();
+    void refreshSyndicateWaves();
+    await refreshAllMarketData();
+    navigate('/consumer/orders');
+    window.scrollTo({ top: 0, behavior: 'auto' });
+    setTimeout(() => {
+      setOutcome(null);
+      onClose();
+    }, 1400);
+  };
+
+  const cancelPendingBag = async (anchorOrderId: string) => {
+    await supabase.rpc('cancel_pending_payment_order', { p_order_id: anchorOrderId });
+    void refetchProducts();
+  };
+
+  const handleConfirmMockPayment = async () => {
+    if (!mockCheckoutState?.rzpOrder.mock_checkout || verifyingMock) return;
+    setVerifyingMock(true);
     try {
-      const result = await checkoutBag(selectedAddress.id, appliedBrandCredits);
-      if (result.failedItems.length === 0) {
-        setOutcome('succeeded');
-        await refreshAllMarketData();
-        pushToast('success', 'Checkout complete! Orders placed and flips locked in escrow.');
-        // Auto-redirect to My Purchases on full success; partial failures keep
-        // the buyer here with the failed items still in the bag.
-        navigate('/consumer/orders');
-        window.scrollTo({ top: 0, behavior: 'auto' });
-        setTimeout(() => {
-          setOutcome(null);
-          onClose();
-        }, 1400);
-      } else {
-        setOutcome('partial');
-        const first = result.failedItems[0];
-        const names = result.failedItems
-          .slice(0, 2)
-          .map((f) => `${f.productTitle} (${f.size} · ${f.color})`)
-          .join(', ');
-        const more = result.failedItems.length > 2 ? ` and ${result.failedItems.length - 2} more` : '';
-        pushToast(
-          'error',
-          first
-            ? `Checkout failed for ${names}${more}: ${first.error}. These items are still in your bag.`
-            : 'Some items could not be checked out. They are still in your bag.',
-        );
-      }
-    } catch {
-      setOutcome('partial');
-      pushToast('error', 'Checkout failed. Your items are still in your bag — please try again.');
-    } finally {
-      setProcessing(false);
+      await verifyRazorpayPayment(supabase, {
+        razorpay_order_id: mockCheckoutState.rzpOrder.razorpay_order_id,
+        razorpay_payment_id: mockCheckoutState.rzpOrder.mock_checkout.razorpay_payment_id,
+        razorpay_signature: mockCheckoutState.rzpOrder.mock_checkout.razorpay_signature,
+      });
+      await completeBagUi();
+    } catch (err) {
+      setVerifyingMock(false);
+      pushToast('error', err instanceof Error ? err.message : 'Payment verification failed.');
     }
   };
+
+  const handleCancelMockPayment = () => {
+    const anchorId = mockCheckoutState?.anchorOrderId;
+    setMockCheckoutState(null);
+    setVerifyingMock(false);
+    setProcessing(false);
+    if (anchorId) {
+      void cancelPendingBag(anchorId);
+    }
+    pushToast('error', 'Payment cancelled. Your items are still in your bag.');
+  };
+
+  const handleConfirm = async () => {
+    if (processing || !selectedAddress || items.length === 0) return;
+    setProcessing(true);
+
+    // Zero-cash bag (100% covered by Brand Credit) uses legacy checkoutBag directly
+    if (totals.netCash <= 0) {
+      try {
+        const result = await checkoutBag(selectedAddress.id, appliedBrandCredits);
+        if (result.failedItems.length === 0) {
+          setOutcome('succeeded');
+          await refreshAllMarketData();
+          pushToast('success', 'Checkout complete! Orders placed and flips locked in escrow.');
+          navigate('/consumer/orders');
+          window.scrollTo({ top: 0, behavior: 'auto' });
+          setTimeout(() => {
+            setOutcome(null);
+            onClose();
+          }, 1400);
+        } else {
+          setOutcome('partial');
+          const first = result.failedItems[0];
+          pushToast('error', first?.error ?? 'Some items could not be checked out.');
+        }
+      } catch {
+        setOutcome('partial');
+        pushToast('error', 'Checkout failed. Your items are still in your bag — please try again.');
+      } finally {
+        setProcessing(false);
+      }
+      return;
+    }
+
+    let anchorOrderId: string | null = null;
+    try {
+      const { data: authData, error: authErr } = await supabase.auth.getUser();
+      const user = authData?.user;
+      if (authErr || !user) {
+        setProcessing(false);
+        pushToast('error', 'Please sign in to complete payment.');
+        return;
+      }
+
+      // 1. Validate live variant stock for every item before creating any orders
+      const uniqueProductIds = Array.from(new Set(items.map((i) => i.productId)));
+      const stockMap = new Map<string, Record<string, unknown>>();
+      for (const pid of uniqueProductIds) {
+        const { data: prodRow, error: stockErr } = await supabase
+          .from('products')
+          .select('stock_quantity, variants, variant_combinations')
+          .eq('id', pid)
+          .maybeSingle();
+        if (stockErr || !prodRow) {
+          throw new Error('Could not verify live stock. Please try again.');
+        }
+        stockMap.set(pid, prodRow as Record<string, unknown>);
+      }
+
+      for (const item of items) {
+        const qty = Math.max(1, Number(item.quantity) || 1);
+        const liveRow = stockMap.get(item.productId);
+        if (!liveRow || getVariantStock(liveRow, item.size, item.color) < qty) {
+          throw new Error(
+            `${item.productTitle} (${item.size} · ${item.color}) no longer has enough stock.`,
+          );
+        }
+      }
+
+      // 2. Insert pending_payment rows linked by a shared bag_checkout_id
+      const bagCheckoutId = crypto.randomUUID();
+      const remainingCredit: Record<string, number> = { ...appliedBrandCredits };
+
+      for (const item of items) {
+        const qty = Math.max(1, Number(item.quantity) || 1);
+        const unitPrice = item.priceInr;
+        const linePrice = unitPrice * qty;
+        const availBrandCredit = Math.max(0, Number(remainingCredit[item.brandName] ?? 0));
+        const creditApplied = Math.min(availBrandCredit, linePrice);
+        remainingCredit[item.brandName] = Math.max(0, availBrandCredit - creditApplied);
+        const netPaid = Math.max(0, linePrice - creditApplied);
+
+        const activeWave = syndicateWaves.find(
+          (w) =>
+            w.status === 'active' &&
+            w.productId === item.productId &&
+            Date.now() < w.startTime + w.durationMs,
+        );
+        const product = products.find((p) => p.id === item.productId);
+        const lineBounty = lineBountyMap.get(item.productId) ?? item.autoBounty;
+        const breakdown = calculateNetCashBounty(linePrice, creditApplied, lineBounty * qty);
+        const hasImageBounty = Boolean(
+          activeWave?.hasImageBounty && Number(activeWave.imageBountyAmount) > 0,
+        );
+        const imageReviewBounty = hasImageBounty
+          ? Number(activeWave?.imageBountyAmount ?? 0) * qty
+          : 0;
+        const productBounty = Math.max(0, Math.round(breakdown.effectiveBounty));
+        const totalBounty = productBounty + imageReviewBounty;
+        const orderId = crypto.randomUUID();
+
+        const { error: insertErr } = await supabase.from('orders').insert({
+          id: orderId,
+          bag_checkout_id: bagCheckoutId,
+          product_id: String(item.productId),
+          product_name: item.productTitle,
+          product_title: item.productTitle,
+          product_image: item.image || null,
+          image_url: item.image || null,
+          brand_name: item.brandName,
+          brand_id: product?.brandId ?? null,
+          buyer_id: user.id,
+          consumer_id: user.id,
+          user_id: user.id,
+          consumer_email: user.email ?? null,
+          wave_id: activeWave?.id ?? null,
+          quantity: qty,
+          unit_price: unitPrice,
+          price: unitPrice,
+          total_price: linePrice,
+          total_amount: netPaid,
+          net_cash_paid: netPaid,
+          store_credit_used: creditApplied,
+          token_discount_used: creditApplied,
+          product_bounty: productBounty,
+          bounty_amount: totalBounty,
+          cashback: totalBounty,
+          has_image_bounty: hasImageBounty,
+          image_review_bounty: imageReviewBounty,
+          image_escrow_held: hasImageBounty,
+          review_status: hasImageBounty ? 'pending' : 'none',
+          status: 'pending_payment',
+          order_status: 'pending_payment',
+          delivery_status: 'pending_payment',
+          tracking_status: 'pending',
+          escrow_status: 'pending',
+          bounty_status: 'pending',
+          payment_status: 'pending',
+          payment_method: 'razorpay',
+          size: item.size,
+          color: item.color,
+          selected_size: item.size,
+          selected_color: item.color,
+          address: selectedAddress as unknown as Record<string, unknown>,
+          is_shipped: false,
+          is_delivered: false,
+          is_disputed: false,
+          dispute_status: 'none',
+          dispute_resolved: false,
+        });
+
+        if (insertErr) {
+          throw new Error(`Could not create order for ${item.productTitle}: ${insertErr.message}`);
+        }
+        if (!anchorOrderId) anchorOrderId = orderId;
+      }
+
+      if (!anchorOrderId) {
+        throw new Error('No orders were created.');
+      }
+
+      // 3. Create one Razorpay order covering the entire bag
+      const rzpOrder = await createRazorpayOrder(supabase, {
+        order_id: anchorOrderId,
+        product_id: String(items[0].productId),
+        quantity: Math.max(1, Number(items[0].quantity) || 1),
+      });
+
+      // 4. Mock Mode -> open confirmation sheet; Live Mode -> open Razorpay popup
+      if (rzpOrder.mock_mode && rzpOrder.mock_checkout) {
+        setMockCheckoutState({ anchorOrderId, rzpOrder });
+        setProcessing(false);
+        return;
+      }
+
+      const paymentResult = await openLiveRazorpayCheckout({
+        order: rzpOrder,
+        buyerEmail: user.email ?? '',
+        description: rzpOrder.product_name,
+      });
+
+      await verifyRazorpayPayment(supabase, paymentResult);
+      await completeBagUi();
+    } catch (err) {
+      if (anchorOrderId) {
+        void cancelPendingBag(anchorOrderId);
+      }
+      setProcessing(false);
+      const msg = err instanceof Error ? err.message : 'Payment failed. Please try again.';
+      pushToast(
+        'error',
+        msg === 'PAYMENT_CANCELLED'
+          ? 'Payment cancelled. Your items are still in your bag.'
+          : msg,
+      );
+    }
+  };
+
 
   const handleAddressSaved = (addressId: string) => {
     setSelectedAddressId(addressId);
@@ -294,6 +526,52 @@ export function BagCheckoutConfirmModal({
         onComplete={handleAddressSaved}
         initialAddress={selectedAddress}
       />
+            {mockCheckoutState && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-sm rounded-2xl border border-emerald-500/30 bg-[#0D1014] p-5 text-white shadow-2xl">
+            <div className="mb-3 flex items-center justify-between">
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-emerald-400">
+                <ShieldCheck size={14} /> Razorpay Checkout
+              </span>
+              <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
+                MOCK MODE
+              </span>
+            </div>
+
+            <p className="text-sm font-semibold">{mockCheckoutState.rzpOrder.product_name}</p>
+            <p className="mt-1 text-2xl font-bold text-emerald-400">
+              ₹{mockCheckoutState.rzpOrder.amount_inr.toLocaleString('en-IN')}
+            </p>
+            <p className="mt-2 break-all font-mono text-[10px] text-white/50">
+              Order ID: {mockCheckoutState.rzpOrder.razorpay_order_id}
+            </p>
+
+            <p className="mt-3 rounded-lg border border-white/10 bg-white/5 p-2.5 text-[11px] text-white/70">
+              Single Razorpay payment covering all {items.length} bag item{items.length === 1 ? '' : 's'}. Confirming verifies HMAC-SHA256 on the server and locks escrow.
+            </p>
+
+            <div className="mt-4 flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={handleConfirmMockPayment}
+                disabled={verifyingMock}
+                className="w-full rounded-xl bg-[#00E676] px-4 py-2.5 text-sm font-semibold text-[#060608] transition hover:bg-[#00C853] disabled:opacity-50"
+              >
+                {verifyingMock ? 'Verifying Signature...' : 'Complete Mock Payment'}
+              </button>
+              <button
+                type="button"
+                onClick={handleCancelMockPayment}
+                disabled={verifyingMock}
+                className="w-full rounded-xl border border-white/15 px-4 py-2 text-xs font-medium text-white/70 transition hover:bg-white/5"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
     </>
   );
 }
