@@ -1614,7 +1614,7 @@ export function MarketProvider({ children }: { children: ReactNode }) {
       ]);
 
       setState((s) => {
-        const dbOrdersData = ((allOrdersRes.data ?? []) as Record<string, unknown>[]).filter(isPaidOrActiveOrder);
+        const dbOrdersData = ((allOrdersRes.data ?? []) as Record<string, unknown>[]);
         const dbOrders = dbOrdersData.length > 0 ? dbOrdersData.map(normalizeDbOrder) : s.dbOrders;
         const disputesData = (disputesRes.data ?? []) as Record<string, unknown>[];
         const disputes = disputesData.length > 0 ? disputesData.map(normalizeDbDispute) : s.disputes;
@@ -5652,7 +5652,7 @@ export function MarketProvider({ children }: { children: ReactNode }) {
           console.error('Order refresh error:', ordersRes.error);
           return;
         }
-        const dbOrdersData = ((ordersRes.data ?? []) as Record<string, unknown>[]).filter(isPaidOrActiveOrder);
+        const dbOrdersData = ((ordersRes.data ?? []) as Record<string, unknown>[]);
         const disputesData = (disputesRes.data ?? []) as Record<string, unknown>[];
         const newDbOrders = dbOrdersData.map(normalizeDbOrder);
         const disputes = disputesData.map(normalizeDbDispute);
