@@ -1614,7 +1614,7 @@ export function MarketProvider({ children }: { children: ReactNode }) {
       ]);
 
       setState((s) => {
-        const dbOrdersData = ((ordersRes.data ?? []) as Record<string, unknown>[]).filter(isPaidOrActiveOrder);
+        const dbOrdersData = ((allOrdersRes.data ?? []) as Record<string, unknown>[]).filter(isPaidOrActiveOrder);
         const dbOrders = dbOrdersData.length > 0 ? dbOrdersData.map(normalizeDbOrder) : s.dbOrders;
         const disputesData = (disputesRes.data ?? []) as Record<string, unknown>[];
         const disputes = disputesData.length > 0 ? disputesData.map(normalizeDbDispute) : s.disputes;
