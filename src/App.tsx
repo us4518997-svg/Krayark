@@ -262,6 +262,7 @@ function AnimatedRoutes() {
             </RequireSuperAdmin>
           }
         />
+        <Route path="/pilot/:slug" element={<PilotWave />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </AnimatePresence>
