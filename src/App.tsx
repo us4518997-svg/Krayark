@@ -28,6 +28,7 @@ import { BrandWallet } from './pages/BrandWallet';
 import { BrandSyndicate } from './pages/BrandSyndicate';
 import { AdminPortal } from './pages/AdminPortal';
 import SplashScreen from './components/SplashScreen';
+import PilotWave from "./pages/PilotWave";
 
 function RequireRole({
   role,
