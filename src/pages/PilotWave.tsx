@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
-import { supabase } from "../lib/supabase";
+import { supabase } from "../lib/supabase"; // Keep your working path if different
 
 interface WaveTier {
   min_spots: number;
@@ -143,7 +143,7 @@ export default function PilotWave() {
   if (loading) {
     return (
       <div className="min-h-screen bg-zinc-950 text-zinc-100 flex items-center justify-center p-6">
-        <div className="text-sm tracking-widest uppercase text-zinc-400 animate-pulse">
+        <div className="text-sm tracking-widest uppercase text-zinc-300 animate-pulse">
           Loading Syndicate Wave...
         </div>
       </div>
@@ -153,9 +153,9 @@ export default function PilotWave() {
   if (loadError || !wave) {
     return (
       <div className="min-h-screen bg-zinc-950 text-zinc-100 flex flex-col items-center justify-center p-6 text-center">
-        <p className="text-xs uppercase tracking-[0.25em] text-zinc-500 mb-2">KRAYARK</p>
+        <p className="text-xs uppercase tracking-[0.25em] text-zinc-400 mb-2">KRAYARK</p>
         <h1 className="text-2xl font-semibold mb-2">Wave Not Available</h1>
-        <p className="text-sm text-zinc-400 max-w-sm">{loadError || "This wave link is invalid or closed."}</p>
+        <p className="text-sm text-zinc-300 max-w-sm">{loadError || "This wave link is invalid or closed."}</p>
       </div>
     );
   }
@@ -168,15 +168,15 @@ export default function PilotWave() {
 
   return (
     <div className="min-h-screen bg-zinc-950 text-zinc-100 selection:bg-amber-400/20">
-      <header className="border-b border-zinc-800/80 px-5 py-4">
+      <header className="border-b border-zinc-800 bg-zinc-900/60 px-5 py-4">
         <div className="max-w-2xl mx-auto flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <span className="text-sm font-semibold tracking-[0.25em] uppercase text-white">KRAYARK</span>
-            <span className="text-[11px] px-2 py-0.5 rounded-full border border-amber-400/30 bg-amber-400/10 text-amber-300">
+            <span className="text-[11px] px-2 py-0.5 rounded-full border border-amber-400/40 bg-amber-400/15 text-amber-300">
               {wave.is_demo ? "Interactive Demo" : "Syndicate Wave"}
             </span>
           </div>
-          <div className="text-xs font-mono text-zinc-400">
+          <div className="text-xs font-mono text-zinc-300">
             {wave.status === "ended" ? "WAVE CLOSED" : `ENDS IN ${formatCountdown(wave.ends_at, nowMs)}`}
           </div>
         </div>
@@ -184,19 +184,19 @@ export default function PilotWave() {
 
       <main className="max-w-2xl mx-auto px-5 py-8 space-y-6">
         {/* Product & Pricing Card */}
-        <section className="rounded-2xl border border-zinc-800 bg-zinc-900/60 overflow-hidden">
+        <section className="rounded-2xl border border-zinc-700/80 bg-zinc-800/75 overflow-hidden shadow-lg shadow-black/30">
           {wave.image_url ? (
             <img
               src={wave.image_url}
               alt={wave.product_name}
-              className="w-full h-64 object-cover border-b border-zinc-800"
+              className="w-full h-64 object-cover border-b border-zinc-700/80"
             />
           ) : (
-            <div className="h-44 bg-gradient-to-br from-zinc-900 via-zinc-900 to-amber-950/30 border-b border-zinc-800 flex flex-col items-center justify-center p-6 text-center">
-              <span className="text-[11px] uppercase tracking-[0.3em] text-amber-400/80 mb-2">
+            <div className="h-44 bg-gradient-to-br from-zinc-800 via-zinc-800/90 to-amber-900/40 border-b border-zinc-700/80 flex flex-col items-center justify-center p-6 text-center">
+              <span className="text-[11px] uppercase tracking-[0.3em] text-amber-300 mb-2">
                 {wave.brand_name}
               </span>
-              <span className="text-2xl sm:text-3xl font-light tracking-wide text-zinc-100">
+              <span className="text-2xl sm:text-3xl font-light tracking-wide text-white">
                 {wave.product_name.replace(" (Demo Wave)", "")}
               </span>
             </div>
@@ -205,12 +205,12 @@ export default function PilotWave() {
           <div className="p-6 space-y-5">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
-                <p className="text-xs uppercase tracking-[0.2em] text-zinc-400">{wave.brand_name}</p>
+                <p className="text-xs uppercase tracking-[0.2em] text-zinc-300">{wave.brand_name}</p>
                 <h1 className="text-xl sm:text-2xl font-semibold text-white mt-1">{wave.product_name}</h1>
               </div>
 
               <div className="text-right">
-                <div className="text-xs text-zinc-400">
+                <div className="text-xs text-zinc-300">
                   {wave.unlocked_discount_pct > 0 ? "Unlocked Price" : "MRP"}
                 </div>
                 <div className="flex items-baseline gap-2 justify-end">
@@ -218,13 +218,13 @@ export default function PilotWave() {
                     ₹{currentPrice.toLocaleString("en-IN")}
                   </span>
                   {wave.unlocked_discount_pct > 0 && (
-                    <span className="text-sm text-zinc-500 line-through">
+                    <span className="text-sm text-zinc-400 line-through">
                       ₹{wave.mrp.toLocaleString("en-IN")}
                     </span>
                   )}
                 </div>
                 {maxDiscount > 0 && (
-                  <p className="text-xs text-emerald-400 mt-0.5">
+                  <p className="text-xs text-emerald-300 mt-0.5">
                     Down to ₹{maxTierPrice.toLocaleString("en-IN")} at {maxSpots} spots ({maxDiscount}% off)
                   </p>
                 )}
@@ -232,19 +232,19 @@ export default function PilotWave() {
             </div>
 
             {/* Live Tier Progress */}
-            <div className="space-y-3 pt-2 border-t border-zinc-800/80">
+            <div className="space-y-3 pt-3 border-t border-zinc-700/80">
               <div className="flex items-center justify-between text-sm">
-                <span className="font-medium text-zinc-200">
+                <span className="font-medium text-zinc-100">
                   <span className="text-amber-300 font-semibold">{wave.spots_locked}</span> / {maxSpots} spots locked
                 </span>
-                <span className="text-xs text-zinc-400">
+                <span className="text-xs text-zinc-300">
                   {wave.next_tier
                     ? `${spotsToNext} more to unlock ${wave.next_tier.discount_pct}% off`
                     : "Max tier unlocked"}
                 </span>
               </div>
 
-              <div className="w-full h-2.5 rounded-full bg-zinc-800 overflow-hidden">
+              <div className="w-full h-2.5 rounded-full bg-zinc-900 overflow-hidden">
                 <div
                   className="h-full rounded-full bg-gradient-to-r from-amber-400 to-emerald-400 transition-all duration-500"
                   style={{ width: `${Math.max(progressPct, wave.spots_locked > 0 ? 4 : 0)}%` }}
@@ -259,12 +259,12 @@ export default function PilotWave() {
                       key={tier.min_spots}
                       className={`rounded-xl border p-3 text-center transition ${
                         unlocked
-                          ? "border-emerald-500/50 bg-emerald-500/10 text-emerald-300"
-                          : "border-zinc-800 bg-zinc-950/60 text-zinc-400"
+                          ? "border-emerald-400/60 bg-emerald-500/15 text-emerald-200"
+                          : "border-zinc-700 bg-zinc-900/90 text-zinc-200"
                       }`}
                     >
                       <div className="text-base font-semibold">{tier.discount_pct}% OFF</div>
-                      <div className="text-[11px] mt-0.5">
+                      <div className="text-[11px] text-zinc-300 mt-0.5">
                         {tier.min_spots} spots {unlocked ? "• Unlocked" : ""}
                       </div>
                     </div>
@@ -276,23 +276,23 @@ export default function PilotWave() {
         </section>
 
         {/* Action Card: Ended Coupon vs Join Form vs Referral Confirmation */}
-        <section className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-6">
+        <section className="rounded-2xl border border-zinc-700/80 bg-zinc-800/75 p-6 shadow-lg shadow-black/30">
           {wave.status === "ended" ? (
             <div className="space-y-4 text-center">
               <h2 className="text-lg font-semibold text-white">This Syndicate Wave Has Ended</h2>
               {wave.unlocked_coupon_code ? (
                 <>
-                  <p className="text-sm text-zinc-400">
-                    Final unlocked discount: <strong className="text-emerald-400">{wave.unlocked_discount_pct}% OFF</strong> (prepaid orders only on {wave.brand_name}&apos;s official store).
+                  <p className="text-sm text-zinc-300">
+                    Final unlocked discount: <strong className="text-emerald-300">{wave.unlocked_discount_pct}% OFF</strong> (prepaid orders only on {wave.brand_name}&apos;s official store).
                   </p>
                   <div className="flex items-center justify-center gap-2">
-                    <code className="px-4 py-2.5 rounded-xl bg-zinc-950 border border-zinc-700 text-amber-300 font-mono text-base tracking-wider">
+                    <code className="px-4 py-2.5 rounded-xl bg-zinc-900 border border-zinc-600 text-amber-300 font-mono text-base tracking-wider">
                       {wave.unlocked_coupon_code}
                     </code>
                     <button
                       type="button"
                       onClick={() => copyText(wave.unlocked_coupon_code!, "coupon")}
-                      className="px-4 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-sm font-medium text-white"
+                      className="px-4 py-2.5 rounded-xl bg-zinc-700 hover:bg-zinc-600 text-sm font-medium text-white"
                     >
                       {copied === "coupon" ? "Copied" : "Copy"}
                     </button>
@@ -309,31 +309,31 @@ export default function PilotWave() {
                   )}
                 </>
               ) : (
-                <p className="text-sm text-zinc-400">
+                <p className="text-sm text-zinc-300">
                   Final tier code is being issued to all locked-in buyers via email.
                 </p>
               )}
             </div>
           ) : joined ? (
             <div className="space-y-4">
-              <div className="flex items-center gap-2 text-emerald-400 text-sm font-medium">
+              <div className="flex items-center gap-2 text-emerald-300 text-sm font-medium">
                 <span>●</span>
                 <span>{joined.already_joined ? "Your spot is already locked in" : "Spot locked — ₹0 charged today"}</span>
               </div>
-              <p className="text-sm text-zinc-300">
+              <p className="text-sm text-zinc-200">
                 When the timer hits zero, you&apos;ll receive the unlocked prepaid checkout code to buy directly on{" "}
                 <strong className="text-white">{wave.brand_name}&apos;s website</strong>.
               </p>
 
-              <div className="rounded-xl border border-zinc-800 bg-zinc-950 p-4 space-y-2.5">
-                <div className="text-xs uppercase tracking-wider text-zinc-400">
+              <div className="rounded-xl border border-zinc-700 bg-zinc-900 p-4 space-y-2.5">
+                <div className="text-xs uppercase tracking-wider text-zinc-300">
                   Push the wave to {maxDiscount}% off — share your link
                 </div>
                 <div className="flex gap-2">
                   <input
                     readOnly
                     value={shareUrl}
-                    className="flex-1 bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2 text-xs font-mono text-zinc-300 outline-none"
+                    className="flex-1 bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-xs font-mono text-zinc-200 outline-none"
                   />
                   <button
                     type="button"
@@ -349,7 +349,7 @@ export default function PilotWave() {
             <form onSubmit={handleJoin} className="space-y-4">
               <div>
                 <h2 className="text-lg font-semibold text-white">Lock Your Spot (₹0 Today)</h2>
-                <p className="text-xs text-zinc-400 mt-1">
+                <p className="text-xs text-zinc-300 mt-1">
                   {wave.is_demo
                     ? "Interactive walkthrough: enter any email below to test live tier progression and referral link generation."
                     : "No payment now. You only pay on the brand's official store once the timer ends and your tier unlocks."}
@@ -363,14 +363,14 @@ export default function PilotWave() {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="you@email.com"
-                  className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-4 py-3 text-sm text-white placeholder:text-zinc-500 focus:border-amber-400/60 outline-none"
+                  className="w-full rounded-xl border border-zinc-700 bg-zinc-900 px-4 py-3 text-sm text-white placeholder:text-zinc-400 focus:border-amber-400/70 outline-none"
                 />
                 <input
                   type="text"
                   value={handle}
                   onChange={(e) => setHandle(e.target.value)}
                   placeholder="Instagram handle (optional)"
-                  className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-4 py-3 text-sm text-white placeholder:text-zinc-500 focus:border-amber-400/60 outline-none"
+                  className="w-full rounded-xl border border-zinc-700 bg-zinc-900 px-4 py-3 text-sm text-white placeholder:text-zinc-400 focus:border-amber-400/70 outline-none"
                 />
               </div>
 
@@ -391,17 +391,17 @@ export default function PilotWave() {
 
         {/* Founder + Buyer Trust Strip */}
         <section className="grid sm:grid-cols-3 gap-3 text-xs">
-          <div className="rounded-xl border border-zinc-800/80 bg-zinc-900/30 p-4">
-            <div className="font-semibold text-zinc-200 mb-1">1. Collective Demand</div>
-            <p className="text-zinc-400">Buyers lock spots for ₹0 during a 72h window and share to unlock higher tiers.</p>
+          <div className="rounded-xl border border-zinc-700/70 bg-zinc-800/60 p-4">
+            <div className="font-semibold text-zinc-100 mb-1">1. Collective Demand</div>
+            <p className="text-zinc-300">Buyers lock spots for ₹0 during a 72h window and share to unlock higher tiers.</p>
           </div>
-          <div className="rounded-xl border border-zinc-800/80 bg-zinc-900/30 p-4">
-            <div className="font-semibold text-zinc-200 mb-1">2. Volume-Gated Discount</div>
-            <p className="text-zinc-400">Higher discounts only unlock when the batch threshold actually hits.</p>
+          <div className="rounded-xl border border-zinc-700/70 bg-zinc-800/60 p-4">
+            <div className="font-semibold text-zinc-100 mb-1">2. Volume-Gated Discount</div>
+            <p className="text-zinc-300">Higher discounts only unlock when the batch threshold actually hits.</p>
           </div>
-          <div className="rounded-xl border border-zinc-800/80 bg-zinc-900/30 p-4">
-            <div className="font-semibold text-zinc-200 mb-1">3. Brand-Direct Prepaid</div>
-            <p className="text-zinc-400">Checkout happens directly on the brand&apos;s own store via prepaid-only code.</p>
+          <div className="rounded-xl border border-zinc-700/70 bg-zinc-800/60 p-4">
+            <div className="font-semibold text-zinc-100 mb-1">3. Brand-Direct Prepaid</div>
+            <p className="text-zinc-300">Checkout happens directly on the brand&apos;s own store via prepaid-only code.</p>
           </div>
         </section>
       </main>
